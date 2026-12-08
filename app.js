@@ -332,7 +332,7 @@ function drawRoute(rt) {
   const line = (path, o) => lines.push(new K.Polyline({ map, path, strokeOpacity: 1, ...o }));
   for (const s of rt.segs) {
     const path = rt.pts.slice(s.i0, s.i1 + 1).map(LL);
-    const col = s.type === 'BUS' ? '#13a050' : s.type === 'SUBWAY' ? '#7b3fe4' : '#0a5cff';
+    const col = lineColor(s);
     line(path, { strokeWeight: 10, strokeColor: '#ffffff' });
     line(path, { strokeWeight: 6, strokeColor: col, strokeStyle: (s.type === 'WALK' && rt.meta.kind === 'transit') ? 'shortdash' : 'solid' });
   }
@@ -342,7 +342,7 @@ function legChips(rt) {
   rt.segs.forEach((s, i) => {
     if (i) box.append(el('span', 'sep', '›'));
     if (s.type === 'WALK') box.append(el('span', 'leg w', '도보 ' + fmtT(s.time || (s.a1 - s.a0) / CFG.WALK_MPS)));
-    else box.append(el('span', 'leg ' + (s.type === 'BUS' ? 'b' : 's'), (s.type === 'BUS' ? '버스 ' : '') + (s.lines.slice(0, 2).join('·') || (s.type === 'BUS' ? '' : '지하철')) + (express(s) ? ' 급행' : '')));
+    else { const c = el('span', 'leg', (s.type === 'BUS' ? '버스 ' : '') + (s.lines.slice(0, 2).join('·') || (s.type === 'BUS' ? '' : '지하철')) + (express(s) ? ' 급행' : '')); paint(c, s); box.append(c); }
   });
   return box;
 }
@@ -402,11 +402,31 @@ function pointAt(al) {
 }
 // 같은 노선이라도 급행·일반은 걸리는 시간이 달라서 꼭 구분해 보여 준다(카카오맵과 같게)
 const express = s => s.type === 'SUBWAY' && s.vtype === '급행';
+// 실제 노선도 색. 지하철은 노선 이름으로, 버스는 종류(간선·지선·광역…)로 고른다
+const SUBWAY_COLORS = [['수인분당', '#F5A200'], ['신분당', '#D4003B'], ['경의중앙', '#77C4A3'], ['공항철도', '#0090D2'], ['경춘', '#0C8E72'],
+  ['경강', '#003DA5'], ['서해', '#8FC31F'], ['우이신설', '#B7C452'], ['신림', '#6789CA'], ['김포골드', '#A17800'], ['에버라인', '#56AD2D'],
+  ['의정부', '#FDA600'], ['GTX-A', '#9A6292'], ['인천1', '#7CA8D5'], ['인천 1', '#7CA8D5'], ['인천2', '#ED8B00'], ['인천 2', '#ED8B00'],
+  ['1호선', '#0052A4'], ['2호선', '#00A84D'], ['3호선', '#EF7C1C'], ['4호선', '#00A5DE'], ['5호선', '#996CAC'], ['6호선', '#CD7C2F'],
+  ['7호선', '#747F00'], ['8호선', '#E6186C'], ['9호선', '#BDB092']];
+const BUS_COLORS = { 간선: '#3D5BAB', 지선: '#5BB025', 마을: '#5BB025', 일반: '#33A23D', 순환: '#F2B70A', 직행: '#E60012', 광역: '#E60012', 공항: '#00A0E9', 심야: '#2B2B2B' };
+function lineColor(s) {
+  if (s.type === 'SUBWAY') { const n = s.lines[0] || ''; const hit = SUBWAY_COLORS.find(([k]) => n.includes(k)); return hit ? hit[1] : '#7b3fe4'; }
+  if (s.type === 'BUS') return BUS_COLORS[s.vtype] || '#13a050';
+  return '#0a5cff';
+}
+// 밝은 노선색(9호선·경의중앙선 등) 위에는 흰 글자가 안 읽혀서 검은 글자를 쓴다
+function inkOn(hex) {
+  const c = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
+  return .2126 * c[0] + .7152 * c[1] + .0722 * c[2] > .4 ? '#111418' : '#fff';
+}
+const paint = (el, s) => { const c = lineColor(s); el.style.background = c; el.style.color = inkOn(c); };
+// 받침 있는 말 뒤엔 '으로', 없거나 ㄹ 받침이면 '로'
+const ro = w => { const c = w.charCodeAt(w.length - 1) - 0xAC00; return c >= 0 && c < 11172 && c % 28 && c % 28 !== 8 ? '으로' : '로'; };
 const lineName = s => s.type === 'BUS' ? `${s.lines.slice(0, 2).join('·')}번 버스`.replace(/^번 /, '') : (s.lines[0] || '지하철') + (express(s) ? ' 급행' : '');
 // 배지: 노선 번호는 한 줄에 하나씩 크게, '번 버스'는 아래에 작게 (긴 번호가 상자 밖으로 넘치지 않게)
 function setBadge(s) {
   const b = $('#badge'), nums = s.type === 'BUS' && s.lines.length ? s.lines.slice(0, 2) : [s.lines[0] || '지하철'];
-  b.className = (s.type === 'SUBWAY' ? 's' : '') + (nums.some(n => n.length > 5) ? ' long' : '');
+  b.className = nums.some(n => n.length > 5) ? 'long' : ''; paint(b, s);
   b.replaceChildren(...nums.map(n => Object.assign(document.createElement('b'), { textContent: n })));
   const tag = s.type === 'BUS' ? '번 버스' : express(s) ? '급행' : '';
   if (tag) b.append(Object.assign(document.createElement('small'), { textContent: tag }));
@@ -443,7 +463,7 @@ function onNavPos() {
     const left = seg.a1 - pr.along, key = rt.segs.indexOf(seg);
     // 갈아타는 길에 짧은 도보가 끼어 있어도(지하철 환승 통로 등) 다음에 탈 것을 알려 준다
     const after = rt.segs.slice(rt.segs.indexOf(seg) + 1).find(s => s.type !== 'WALK');
-    S.nextText = `내릴 곳: ${seg.stops[seg.stops.length - 1] || '하차 정류장'}` + (after ? ` → ${lineName(after)} 환승` : '');
+    S.nextText = after ? `내린 뒤 ${lineName(after)}${ro(lineName(after))} 갈아타요` : '내린 뒤 걸어서 목적지로 가요';
     if (left < CFG.GETOFF && pr.along - seg.a0 > 50 && !S.alerted.has(key)) {
       S.alerted.add(key);
       showAlarm('info', '곧 내려요!', `${seg.stops[seg.stops.length - 1] || '다음 정류장'}에서 내릴 준비를 하세요`);
@@ -491,14 +511,21 @@ function render() {
     const ride = seg.type !== 'WALK' ? seg : S.nextSeg, waiting = S.atStop || S.along - seg.a0 < 30;
     g.dataset.s = waiting ? 'board' : 'ride';
     setBadge(ride);
+    const col = lineColor(ride); g.style.setProperty('--lc', col);
     const short = ride.type === 'BUS' && ride.lines.length ? `${ride.lines.slice(0, 2).join('·')}번` : lineName(ride);
     $('#gHead').textContent = waiting ? `${lineName(ride)} 타세요` : `${short} 타고 가는 중`;
     // 정류장 좌표가 없어 남은 정거장 수는 남은 거리 비율로 어림한다
-    const left = ride.a1 - Math.max(S.along, ride.a0), n = ride.stops.length - 1;
-    const nLeft = n > 0 ? Math.max(1, Math.ceil(n * left / Math.max(1, ride.a1 - ride.a0))) : 0;
+    const span = Math.max(1, ride.a1 - ride.a0), left = ride.a1 - Math.max(S.along, ride.a0), n = ride.stops.length - 1;
+    const nLeft = n > 0 ? Math.max(1, Math.ceil(n * left / span)) : 0;
+    const last = ride.stops[ride.stops.length - 1] || '내릴 곳';
+    // 원 둘레는 이번에 탄 구간을 얼마나 왔는지 노선색으로 채운다
+    $('.ring').style.setProperty('--p', waiting ? 0 : Math.min(1, Math.max(0, 1 - left / span)).toFixed(3));
+    if (n > 0) { $('#rNum').textContent = waiting ? n : nLeft; $('#rLbl').textContent = waiting ? '정거장 가요' : '정거장 남았어요'; }
+    else { const d = fmtM(left), u = d.match(/[a-z]+$/)[0]; $('#rNum').textContent = d.slice(0, -u.length); $('#rLbl').textContent = u + (waiting ? ' 가요' : ' 남았어요'); }
     // 지하철은 타는 쪽(승강장)을 헷갈리기 쉬워 다음 역 방향을 같이 알려 준다
     const dir = ride.type === 'SUBWAY' && ride.stops[1] ? ` · ${ride.stops[1]} 방향` : '';
-    $('#gSub').textContent = waiting ? `${ride.stops[0] || '이 정류장'}에서 기다리세요${dir}` : `${nLeft ? `약 ${nLeft}정거장 · ` : ''}${fmtM(left)} 남았어요`;
+    $('#gSub').textContent = waiting ? `${ride.stops[0] || '이 정류장'}에서 기다리세요${dir}` : `${last}에서 내려요`;
+    if (waiting) $('#gNext').textContent = `${last}에서 내려요`;
     return;
   }
   const diff = diffNow();
