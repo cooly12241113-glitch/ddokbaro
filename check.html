@@ -103,7 +103,8 @@ function startGeo() {
     $('#gAcc').textContent = `±${Math.round(c.accuracy)}m`;
     $('#gCount').textContent = `${g.count}회`;
     $('#gMoved').textContent = `${Math.round(dist(g.first, here))}m`;
-    $('#gSpeed').textContent = c.speed != null && !isNaN(c.speed)
+    // 아이폰은 속도를 모를 때 -1을 준다
+    $('#gSpeed').textContent = c.speed != null && !isNaN(c.speed) && c.speed >= 0
       ? `${(c.speed * 3.6).toFixed(1)}km/h` + (c.heading != null && !isNaN(c.heading) && c.speed > 0.6 ? ` · ${dirName(c.heading)}쪽` : '')
       : '아직 없음(걸으면 나와요)';
     pill('#gState', c.accuracy <= 30 ? 'ok' : 'warn', c.accuracy <= 30 ? '잘 잡혀요' : '부정확해요');
