@@ -1,0 +1,11 @@
+{
+  "name": "똑바로 — 길치를 위한 길찾기",
+  "short_name": "똑바로",
+  "start_url": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#ffffff",
+  "theme_color": "#0a5cff",
+  "lang": "ko",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}
