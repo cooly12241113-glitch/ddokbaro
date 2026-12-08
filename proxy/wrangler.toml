@@ -1,0 +1,6 @@
+name = "ddokbaro-proxy"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+
+[vars]
+ALLOWED_ORIGINS = "https://cooly12241113-glitch.github.io,http://localhost:8790,http://127.0.0.1:8790"
