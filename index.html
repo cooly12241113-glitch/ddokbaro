@@ -57,6 +57,7 @@ body.nav .top,body.nav #sheet{display:none}
 body.sheet #locate{display:none}
 body.nav #locate{display:grid;bottom:calc(var(--gh) + 14px)}
 #hint{position:fixed;z-index:440;left:12px;bottom:calc(env(safe-area-inset-bottom) + 24px);right:76px;max-width:420px;background:var(--card);border-radius:14px;padding:10px 14px;font-size:14px;color:var(--mute);box-shadow:0 4px 16px rgba(0,0,0,.15)}
+#hint a{display:inline-block;margin:6px 0 0 6px;font-size:14px;font-weight:700;color:var(--blue)}
 #hint button{min-height:36px;padding:0 12px;margin-top:6px;font-size:14px;color:var(--blue)}
 body.sheet #hint,body.nav #hint,body.demo #demoBtn{display:none}
 #sheet{position:fixed;z-index:600;left:0;right:0;bottom:0;max-width:560px;max-height:72%;overflow:auto;margin-inline:auto;background:var(--card);border-radius:22px 22px 0 0;box-shadow:0 -8px 30px rgba(0,0,0,.18);padding:18px 18px calc(env(safe-area-inset-bottom) + 16px)}
@@ -161,7 +162,7 @@ body.nav #demoPad{z-index:620;top:auto;bottom:calc(var(--gh) + 14px);left:12px;t
   <ul id="results" aria-live="polite"></ul>
 </header>
 
-<div id="hint">장소를 검색하거나 지도를 <b>길게 눌러</b> 목적지를 고르세요.<br><button id="demoBtn" type="button">위치 없이 데모로 체험하기</button></div>
+<div id="hint">장소를 검색하거나 지도를 <b>길게 눌러</b> 목적지를 고르세요.<br><button id="demoBtn" type="button">위치 없이 데모로 체험하기</button> <a id="checkLink" href="check.html">내 폰 센서 점검</a></div>
 
 <button id="locate" class="fab" type="button" aria-label="내 위치로">
   <svg viewBox="0 0 24 24" fill="none" stroke="#0a5cff" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>

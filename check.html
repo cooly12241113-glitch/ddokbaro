@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0a5cff">
+<title>똑바로 — 내 폰 센서 점검</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<style>
+/* 앱(index.html)과 같은 색과 글꼴. 위치 좌표는 화면에 찍지 않는다(스크린샷을 보내도 집 위치가 드러나지 않게). */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e1116);--ink:light-dark(#111418,#f2f4f7);--mute:light-dark(#5b6470,#9aa4b2);--line:light-dark(#e3e6ea,#2a313b);--card:light-dark(#fff,#161b22);--soft:light-dark(#eef1f4,#232a33);--blue:#0a5cff;--ok:#00a05a;--warn:#e89c00;--bad:#e6261f}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Pretendard Variable",Pretendard,system-ui,-apple-system,"Apple SD Gothic Neo",sans-serif;padding:calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 24px)}
+main{max-width:520px;margin:0 auto;display:grid;gap:14px}
+h1{font-size:24px;margin:0;line-height:1.2}
+p{margin:0;color:var(--mute);font-size:15px}
+button{font:inherit;font-weight:700;border:0;border-radius:14px;min-height:48px;padding:0 18px;background:var(--soft);color:inherit;cursor:pointer}
+#start{background:var(--blue);color:#fff;font-size:18px;min-height:56px}
+.card{border:1px solid var(--line);border-radius:18px;padding:14px 16px;display:grid;gap:8px;background:var(--card)}
+.head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.head b{font-size:18px}
+.pill{font-size:14px;font-weight:800;padding:4px 10px;border-radius:99px;background:var(--soft);color:var(--mute);white-space:nowrap}
+.pill.ok{background:color-mix(in srgb,var(--ok) 16%,transparent);color:var(--ok)}
+.pill.warn{background:color-mix(in srgb,var(--warn) 18%,transparent);color:var(--warn)}
+.pill.bad{background:color-mix(in srgb,var(--bad) 16%,transparent);color:var(--bad)}
+dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:4px 14px;font-size:15px}
+dt{color:var(--mute)}dd{margin:0;font-weight:700;font-variant-numeric:tabular-nums}
+.big{font-size:34px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1}
+.compass{display:flex;align-items:center;gap:16px}
+.rose{width:88px;height:88px;border-radius:50%;border:3px solid var(--line);position:relative;flex:none}
+.rose span{position:absolute;left:50%;top:2px;transform:translateX(-50%);font-size:12px;font-weight:800;color:var(--mute)}
+#needle{position:absolute;inset:0;display:grid;place-items:center;transition:transform .15s linear}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.note{font-size:14px;color:var(--mute)}
+a{color:var(--blue);font-weight:700}
+</style>
+</head>
+<body>
+<main>
+  <h1>내 폰 센서 점검</h1>
+  <p>똑바로가 쓰는 위치(GPS)와 나침반이 이 폰에서 잘 반응하는지 봅니다. 위치 좌표는 화면에 표시하지 않고, 어디에도 보내지 않아요.</p>
+  <button id="start" type="button">점검 시작 (권한 허용)</button>
+
+  <section class="card">
+    <div class="head"><b>① 위치 (GPS)</b><span class="pill" id="gState">시작 전</span></div>
+    <dl>
+      <dt>정확도</dt><dd id="gAcc">–</dd>
+      <dt>받은 횟수</dt><dd id="gCount">0회</dd>
+      <dt>마지막으로 받은 때</dt><dd id="gAge">–</dd>
+      <dt>처음 자리에서 움직인 거리</dt><dd id="gMoved">–</dd>
+      <dt>걷는 속도 · 방향</dt><dd id="gSpeed">–</dd>
+    </dl>
+    <p class="note">20~30m쯤 걸어 보세요. '움직인 거리'가 따라 늘면 위치가 제대로 반응하는 거예요.</p>
+  </section>
+
+  <section class="card">
+    <div class="head"><b>② 나침반 (몸 방향)</b><span class="pill" id="cState">시작 전</span></div>
+    <div class="compass">
+      <div class="rose" aria-hidden="true"><span>앞</span><div id="needle"><svg width="40" height="70" viewBox="0 0 40 70"><path d="M20 2 34 36H6z" fill="#e6261f"/><path d="M20 68 6 36h28z" fill="currentColor" opacity=".25"/></svg></div></div>
+      <div><div class="big" id="cDeg">–</div><div class="note" id="cDir">빨간 바늘이 북쪽</div></div>
+    </div>
+    <dl>
+      <dt>방향 정보 출처</dt><dd id="cSrc">–</dd>
+      <dt>받은 횟수</dt><dd id="cCount">0회</dd>
+      <dt>폰 기울기</dt><dd id="cTilt">–</dd>
+    </dl>
+    <p class="note">제자리에서 천천히 한 바퀴 돌아 보세요. 숫자가 0→90→180→270으로 따라 변하면 정상이에요. 북쪽을 볼 때 0 근처가 나와야 해요.</p>
+  </section>
+
+  <section class="card">
+    <div class="head"><b>③ 진동 · 소리</b><span class="pill" id="vState">–</span></div>
+    <div class="row"><button id="vib" type="button">진동 울려 보기</button><button id="snd" type="button">경고음 들어 보기</button></div>
+    <p class="note" id="vNote">아이폰 사파리는 웹에서 진동을 막아 둬서, 경고는 소리와 화면으로만 나와요.</p>
+  </section>
+
+  <p class="note">점검이 끝나면 이 화면을 캡처해 보내 주세요. <a href="./">똑바로로 돌아가기</a></p>
+</main>
+<script>
+// 앱(app.js)과 같은 방식으로 위치·방향을 읽는다: watchPosition 옵션, 나침반 계산식이 같아야 점검 의미가 있다.
+const $ = s => document.querySelector(s);
+const rad = d => d * Math.PI / 180, deg = r => r * 180 / Math.PI, n360 = a => ((a % 360) + 360) % 360;
+const R = 6371000;
+function dist(a, b) {
+  const dLa = rad(b[0] - a[0]), dLo = rad(b[1] - a[1]);
+  const h = Math.sin(dLa / 2) ** 2 + Math.cos(rad(a[0])) * Math.cos(rad(b[0])) * Math.sin(dLo / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+const DIRS = ['북', '북동', '동', '남동', '남', '남서', '서', '북서'];
+const dirName = h => DIRS[Math.round(n360(h) / 45) % 8];
+function pill(id, kind, text) { const p = $(id); p.className = 'pill ' + kind; p.textContent = text; }
+
+// ---------- 위치 ----------
+let g = { first: null, last: 0, count: 0 };
+function startGeo() {
+  if (!window.isSecureContext) return pill('#gState', 'bad', 'https 아님');
+  if (!('geolocation' in navigator)) return pill('#gState', 'bad', '지원 안 함');
+  pill('#gState', 'warn', '찾는 중…');
+  navigator.geolocation.watchPosition(p => {
+    const c = p.coords, here = [c.latitude, c.longitude];
+    g.count++; g.last = Date.now();
+    if (!g.first) g.first = here;
+    $('#gAcc').textContent = `±${Math.round(c.accuracy)}m`;
+    $('#gCount').textContent = `${g.count}회`;
+    $('#gMoved').textContent = `${Math.round(dist(g.first, here))}m`;
+    $('#gSpeed').textContent = c.speed != null && !isNaN(c.speed)
+      ? `${(c.speed * 3.6).toFixed(1)}km/h` + (c.heading != null && !isNaN(c.heading) && c.speed > 0.6 ? ` · ${dirName(c.heading)}쪽` : '')
+      : '아직 없음(걸으면 나와요)';
+    pill('#gState', c.accuracy <= 30 ? 'ok' : 'warn', c.accuracy <= 30 ? '잘 잡혀요' : '부정확해요');
+  }, e => {
+    if (e.code === 1) pill('#gState', 'bad', '권한 꺼짐');
+    else if (!g.count) pill('#gState', 'bad', e.code === 3 ? '시간 초과' : '못 찾음');
+    if (e.code === 1) $('#gAge').textContent = '설정에서 이 사이트의 위치를 허용해 주세요';
+  }, { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 });
+}
+setInterval(() => {
+  if (!g.last) return;
+  const s = Math.round((Date.now() - g.last) / 1000);
+  $('#gAge').textContent = s < 2 ? '방금' : `${s}초 전`;
+  // 오래 안 오면(가만히 있으면 안 올 수도 있음) 알려 준다
+  if (s > 30) pill('#gState', 'warn', '업데이트 멈춤');
+}, 1000);
+
+// ---------- 나침반 ----------
+let c = { count: 0, src: null, rot: 0 };
+const screenAngle = () => (screen.orientation && screen.orientation.angle) || window.orientation || 0;
+function tiltHeading(a, b, gm) {
+  if (b == null || Math.abs(b) < 40) return 360 - a + screenAngle();
+  const x = rad(b), y = rad(gm || 0), z = rad(a);
+  const cX = Math.cos(x), cY = Math.cos(y), cZ = Math.cos(z), sX = Math.sin(x), sY = Math.sin(y), sZ = Math.sin(z);
+  const Vx = -cZ * sY - sZ * sX * cY, Vy = -sZ * sY + cZ * sX * cY;
+  let h = Math.atan(Vx / Vy);
+  if (Vy < 0) h += Math.PI; else if (Vx < 0) h += 2 * Math.PI;
+  return deg(h);
+}
+function onOrient(e) {
+  let h = null, src = null;
+  if (typeof e.webkitCompassHeading === 'number' && !isNaN(e.webkitCompassHeading)) { h = e.webkitCompassHeading + screenAngle(); src = '아이폰 나침반'; }
+  else if ((e.absolute || e.type === 'deviceorientationabsolute') && e.alpha != null) { h = tiltHeading(e.alpha, e.beta, e.gamma); src = '안드로이드 나침반'; }
+  else if (e.alpha != null) { src = '상대 방향뿐(북쪽 모름)'; }
+  if (src) $('#cSrc').textContent = src;
+  if (e.beta != null) $('#cTilt').textContent = Math.abs(e.beta) < 40 ? '눕혀 듦 (윗변 기준)' : '세워 듦 (카메라 방향 기준)';
+  if (h == null || isNaN(h)) { if (src) pill('#cState', 'bad', '북쪽을 몰라요'); return; }
+  h = n360(h); c.count++;
+  $('#cCount').textContent = `${c.count}회`;
+  $('#cDeg').textContent = `${Math.round(h)}°`;
+  $('#cDir').textContent = `${dirName(h)}쪽을 보고 있어요`;
+  // 바늘은 북쪽을 가리킨다: 폰이 h도를 보면 북쪽은 화면에서 -h도
+  c.rot += ((((-h - c.rot) % 360) + 540) % 360) - 180;
+  $('#needle').style.transform = `rotate(${c.rot}deg)`;
+  pill('#cState', 'ok', '반응해요');
+}
+async function startCompass() {
+  try {
+    if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+      const r = await DeviceOrientationEvent.requestPermission();
+      if (r !== 'granted') { pill('#cState', 'bad', '권한 거부'); $('#cSrc').textContent = /iPhone|iPad|iPod/.test(navigator.userAgent) ? 'Safari를 완전히 닫았다 다시 열고 [허용]을 눌러 주세요 (설정 › 앱 › Safari › 동작 및 방향 접근도 확인)' : '브라우저가 방향 센서를 막았어요. 사이트 설정에서 동작 센서를 허용해 주세요'; return; }
+    }
+  } catch (e) {}
+  if ('ondeviceorientationabsolute' in window) addEventListener('deviceorientationabsolute', onOrient);
+  else if ('DeviceOrientationEvent' in window) addEventListener('deviceorientation', onOrient);
+  else return pill('#cState', 'bad', '지원 안 함');
+  pill('#cState', 'warn', '기다리는 중…');
+  setTimeout(() => { if (!c.count && $('#cState').textContent === '기다리는 중…') { pill('#cState', 'bad', '신호 없음'); $('#cSrc').textContent = '이 기기(또는 PC)에 나침반 센서가 없어요'; } }, 4000);
+}
+
+// ---------- 진동·소리 ----------
+let actx = null;
+function beep() {
+  try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); actx.resume(); } catch (e) { return; }
+  const t0 = actx.currentTime;
+  for (let i = 0; i < 2; i++) {
+    const o = actx.createOscillator(), gn = actx.createGain(), t = t0 + i * 0.22;
+    o.type = 'square'; o.frequency.value = 880;
+    gn.gain.setValueAtTime(0.0001, t); gn.gain.exponentialRampToValueAtTime(0.22, t + 0.01); gn.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
+    o.connect(gn).connect(actx.destination); o.start(t); o.stop(t + 0.18);
+  }
+}
+const canVibrate = 'vibrate' in navigator;
+pill('#vState', canVibrate ? 'ok' : 'warn', canVibrate ? '진동 지원' : '진동 없음');
+if (canVibrate) $('#vNote').textContent = '진동이 안 느껴지면 폰의 무음·진동 설정이나 절전 모드를 확인해 보세요.';
+$('#vib').onclick = () => { if (canVibrate) navigator.vibrate([300, 120, 300]); else $('#vNote').textContent = '이 브라우저는 웹 진동을 지원하지 않아요. 경고는 소리와 화면으로 나와요.'; };
+$('#snd').onclick = beep;
+
+$('#start').onclick = async () => {
+  $('#start').disabled = true; $('#start').textContent = '점검 중 — 걸어 보거나 돌아 보세요';
+  beep(); // 소리 잠금 해제도 겸한다
+  await startCompass();
+  startGeo();
+};
+</script>
+</body>
+</html>
