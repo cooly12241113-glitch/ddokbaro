@@ -23,6 +23,8 @@
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
+/* 안내 패널 높이: 화면의 56%, 다만 다이얼이 작아지지 않게 최소 440px(아주 작은 화면은 78%까지) */
+:root{--gh:max(56%,min(440px,78%))}
 html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Pretendard Variable",Pretendard,system-ui,-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent}
 button,select{font:inherit;color:inherit;cursor:pointer;border:0;border-radius:14px;min-height:48px;padding:0 18px;font-weight:700;background:var(--soft)}
@@ -31,7 +33,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{ou
 .primary{background:var(--blue);color:#fff}
 .row{display:flex;gap:8px}.row>*{flex:1}
 #map{position:fixed;inset:0;z-index:0;background:#e8ecef}
-body.nav #map{bottom:56%}
+body.nav #map{bottom:var(--gh)}
 .top{position:fixed;z-index:500;top:0;left:0;right:0;padding:calc(env(safe-area-inset-top) + 10px) 12px 0;pointer-events:none}
 .top>*{pointer-events:auto;max-width:560px;margin-inline:auto}
 #sf{display:flex;align-items:center;gap:8px;background:var(--card);border-radius:16px;box-shadow:0 6px 24px rgba(0,0,0,.18);padding:6px 6px 6px 14px}
@@ -53,7 +55,7 @@ body.nav .top,body.nav #sheet{display:none}
 .fab svg{width:24px;height:24px}
 #locate{bottom:calc(env(safe-area-inset-bottom) + 24px)}
 body.sheet #locate{display:none}
-body.nav #locate{display:grid;bottom:calc(56% + 14px)}
+body.nav #locate{display:grid;bottom:calc(var(--gh) + 14px)}
 #hint{position:fixed;z-index:440;left:12px;bottom:calc(env(safe-area-inset-bottom) + 24px);right:76px;max-width:420px;background:var(--card);border-radius:14px;padding:10px 14px;font-size:14px;color:var(--mute);box-shadow:0 4px 16px rgba(0,0,0,.15)}
 #hint button{min-height:36px;padding:0 12px;margin-top:6px;font-size:14px;color:var(--blue)}
 body.sheet #hint,body.nav #hint,body.demo #demoBtn{display:none}
@@ -81,15 +83,16 @@ body.sheet #hint,body.nav #hint,body.demo #demoBtn{display:none}
 .leg.b{background:var(--bus)}.leg.s{background:var(--sub)}
 .legs .sep{color:var(--mute)}
 #kLink{display:inline-block;margin-top:10px;font-size:14px;color:var(--mute)}
-#guide{position:fixed;z-index:600;left:0;right:0;bottom:0;height:56%;background:var(--card);border-radius:24px 24px 0 0;box-shadow:0 -8px 30px rgba(0,0,0,.18);padding:16px 18px calc(env(safe-area-inset-bottom) + 14px);display:grid;grid-template-rows:auto minmax(0,1fr) auto auto auto;gap:10px}
+#guide{position:fixed;z-index:600;left:0;right:0;bottom:0;height:var(--gh);background:var(--card);border-radius:24px 24px 0 0;box-shadow:0 -8px 30px rgba(0,0,0,.18);padding:16px 18px calc(env(safe-area-inset-bottom) + 14px);display:grid;grid-template-rows:auto minmax(0,1fr) auto auto auto;gap:10px}
 #guide[data-s=ok]{--state:var(--ok)}#guide[data-s=warn]{--state:var(--warn)}#guide[data-s=bad]{--state:var(--bad)}#guide[data-s=wait]{--state:var(--mute)}#guide[data-s=done],#guide[data-s=ride],#guide[data-s=board]{--state:var(--blue)}
 .status{display:flex;flex-direction:column;align-items:center;text-align:center}
 #gHead{font-size:clamp(24px,7vw,32px);line-height:1.1;font-weight:800;color:var(--state);text-wrap:balance}
 #gSub{color:var(--mute);font-size:15px;margin-top:4px}
-.dial{position:relative;display:grid;place-items:center}
-.ring{position:relative;height:100%;max-height:260px;aspect-ratio:1;border-radius:50%;border:3px solid var(--line);display:grid;place-items:center}
-.ring::before{content:"내 앞";position:absolute;top:-12px;left:50%;transform:translateX(-50%);background:var(--card);padding:0 8px;font-size:13px;font-weight:700;color:var(--mute)}
-.ring::after{content:"";position:absolute;inset:-3px;border-radius:50%;border:3px solid transparent;border-top-color:var(--state)}
+/* 다이얼은 남은 칸(가로·세로 중 짧은 쪽)에 맞춘다. 사파리는 height:100%를 못 풀어 원이 아래 글자를 덮었다 */
+.dial{position:relative;display:grid;place-items:center;container-type:size;min-height:0}
+.ring{position:relative;width:min(56vw,24vh,240px);width:min(calc(100cqmin - 20px),240px);aspect-ratio:1;border-radius:50%;border:3px solid var(--line);display:grid;place-items:center}
+.ring::before{content:"내 앞";position:absolute;z-index:2;top:-12px;left:50%;transform:translateX(-50%);background:var(--card);padding:0 8px;font-size:13px;line-height:20px;font-weight:700;color:var(--mute)}
+.ring::after{content:"";position:absolute;z-index:1;inset:-3px;border-radius:50%;border:3px solid transparent;border-top-color:var(--state)}
 #guide[data-s=ride] .ring::before,#guide[data-s=board] .ring::before{content:"탑승"}
 #guide[data-s=ride] .ring::after,#guide[data-s=board] .ring::after{border-color:var(--state)}
 #arrow{width:72%;height:72%;color:var(--state);transition:transform .3s ease-out,color .2s}
@@ -117,7 +120,7 @@ body.sheet #hint,body.nav #hint,body.demo #demoBtn{display:none}
 @keyframes blink{50%{opacity:.35}}
 #demoPad{position:fixed;z-index:480;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top) + 76px);display:none;gap:6px;background:var(--card);padding:6px;border-radius:16px;box-shadow:0 4px 16px rgba(0,0,0,.2)}
 body.demo #demoPad{display:flex}
-body.nav #demoPad{z-index:620;top:auto;bottom:calc(56% + 14px);left:12px;transform:none}
+body.nav #demoPad{z-index:620;top:auto;bottom:calc(var(--gh) + 14px);left:12px;transform:none}
 #demoPad button{min-height:44px;padding:0 12px;font-size:14px;white-space:nowrap}
 #demoPad i{align-self:center;font-style:normal;font-size:12px;color:var(--mute);padding:0 4px}
 #toast{position:fixed;z-index:1100;left:50%;bottom:calc(env(safe-area-inset-bottom) + 90px);transform:translateX(-50%);max-width:min(92vw,480px);background:#111418;color:#fff;padding:12px 16px;border-radius:14px;font-size:15px;opacity:0;transition:opacity .25s;pointer-events:none;text-align:center}
@@ -205,6 +208,6 @@ body.nav #demoPad{z-index:620;top:auto;bottom:calc(56% + 14px);left:12px;transfo
 <div id="setup" hidden><div><h1>설정이 필요해요</h1><p id="setupMsg"></p></div></div>
 
 <script src="config.js?v=2"></script>
-<script src="app.js?v=5"></script>
+<script src="app.js?v=6"></script>
 </body>
 </html>
