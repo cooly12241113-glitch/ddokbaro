@@ -306,6 +306,76 @@ async function fetchTransit(from, to) {
   } catch (e) { return { err: '대중교통 경로를 불러오지 못했어요' }; }
 }
 
+// ---------- 버스 도착정보 ----------
+// 중계 서버가 공공데이터포털(경기·서울 버스정보)에서 정류장 도착 예정 시간을 받아 준다. 키가 아직 없으면 조용히 끈다.
+// 경로를 다시 받으면 구간 객체가 바뀌므로 정류장 좌표로 기억한다. 처음엔 좌표로 정류장을 찾고, 다음부턴 정류장 번호로만 묻는다
+const BUS = new Map(); let busOff = false;
+const normRoute = r => String(r).replace(/\(.*?\)/g, '').replace(/\s|번$/g, '').toUpperCase();
+const stopKey = s => s.pts[0][0].toFixed(5) + ',' + s.pts[0][1].toFixed(5);
+function wantBus(seg, maxAge = 25000) {
+  if (!PROXY || busOff || !seg || seg.type !== 'BUS' || !seg.pts.length) return;
+  const k = stopKey(seg), c = BUS.get(k), now = Date.now();
+  if (c && (c.loading || now - c.at < (c.stops.length ? maxAge : 300000))) return;
+  const q = c && c.ids ? c.ids : `x=${seg.pts[0][1].toFixed(7)}&y=${seg.pts[0][0].toFixed(7)}`;
+  BUS.set(k, { ...(c || { stops: [], ids: null, at: 0 }), loading: true });
+  getJSON(`${PROXY}/bus?${q}`, 1).then(j => {
+    const stops = j.stops || [];
+    const ids = stops.length ? stops.map(s => (s.src === 'gg' ? 'gg=' : 'ars=') + encodeURIComponent(s.id)).join('&') : (c && c.ids);
+    BUS.set(k, { stops, ids, at: Date.now() });
+    busChanged();
+  }).catch(e => {
+    // 503: 키가 아직 없음, 404: 중계 서버가 아직 옛 버전. 둘 다 이번엔 더 묻지 않는다
+    if (/HTTP (503|404)/.test(e.message)) busOff = true;
+    BUS.set(k, { ...(c || { stops: [], ids: null }), at: Date.now() });
+  });
+}
+// 이 구간에서 탈 수 있는 버스들의 도착 예정(지금 기준 초)을 빠른 순으로. 정보가 없으면 null
+function busArrivals(seg) {
+  if (!seg || seg.type !== 'BUS' || !seg.pts.length) return null;
+  const c = BUS.get(stopKey(seg)); if (!c || !c.at || !c.stops.length) return null;
+  const want = new Set(seg.lines.map(normRoute)), ago = (Date.now() - c.at) / 1000, out = [];
+  let matched = false;
+  for (const st of c.stops) for (const a of st.arr || []) {
+    if (!want.has(normRoute(a.route))) continue;
+    matched = true;
+    if (a.t1 != null) out.push({ route: a.route, t: a.t1 - ago, n: a.n1 });
+    if (a.t2 != null) out.push({ route: a.route, t: a.t2 - ago, n: a.n2 });
+  }
+  if (!matched) return null;
+  return out.filter(a => a.t > -60).sort((a, b) => a.t - b.t);
+}
+const fmtArr = t => t <= 60 ? '곧 도착' : `${Math.round(t / 60)}분 후`;
+// 정류장까지 걷는 시간과 버스 도착 시간을 비교해 언제 나서면 되는지 알려 준다
+function busAdvice(arr, walkSec) {
+  if (!arr) return null;
+  if (!arr.length) return { text: '도착 정보 없음 (차고지 대기·운행 종료일 수 있어요)', kind: 'none' };
+  const ok = arr.find(a => a.t >= walkSec - 20), first = arr[0];
+  if (!ok) return { text: `${first.route}번 ${fmtArr(first.t)} · 걸어가면 놓쳐요, 다음 차 정보 없음`, kind: 'late' };
+  const slack = ok.t - walkSec, missed = ok !== first ? `앞 차(${fmtArr(first.t)})는 놓쳐요 · ` : '';
+  const when = slack < 90 ? '지금 나가면 딱 맞아요' : `${Math.round(slack / 60)}분 뒤에 나가도 돼요`;
+  return { text: `${missed}${ok.route}번 ${fmtArr(ok.t)} · ${when}`, kind: slack < 90 ? 'now' : 'wait' };
+}
+// 경로의 첫 탈것이 버스면 그 구간과 거기까지 걷는 시간
+function firstBus(rt) {
+  const i = rt.segs.findIndex(s => s.type !== 'WALK');
+  if (i < 0 || rt.segs[i].type !== 'BUS') return null;
+  return { seg: rt.segs[i], walk: rt.segs.slice(0, i).reduce((a, s) => a + segTime(s, 1), 0) };
+}
+function busChanged() {
+  if (S.nav) { if (!S.arrived) render(); }
+  else if (S.mode === 'transit' && !$('#sheet').hidden) renderSheet();
+}
+// 화면에 띄운 버스 정보는 30초마다 새로 받는다(경로 목록은 고른 경로만, 안내 중엔 기다리거나 정류장으로 가는 동안만)
+setInterval(() => {
+  if (busOff) return;
+  if (S.nav && !S.arrived && S.seg) {
+    const ride = S.seg.type === 'BUS' ? S.seg : (S.seg.type === 'WALK' && S.nextSeg && S.nextSeg.type === 'BUS') ? S.nextSeg : null;
+    if (ride && !S.boarded.has(S.route.segs.indexOf(ride))) { wantBus(ride, 28000); render(); }
+  } else if (!S.nav && S.mode === 'transit' && !$('#sheet').hidden && S.transit[S.tIdx]) {
+    const fb = firstBus(S.transit[S.tIdx]); if (fb) { wantBus(fb.seg, 28000); renderSheet(); }
+  }
+}, 15000);
+
 // ---------- 목적지 선택과 경로 비교 ----------
 function selectDest(p, name, addr) {
   S.dest = p; S.destName = name; S.walk = null; S.transit = []; S.transitErr = ''; S.route = null; S.tIdx = 0;
@@ -381,6 +451,13 @@ function renderSheet() {
     const walkM = rt.segs.filter(s => s.type === 'WALK').reduce((a, s) => a + (s.a1 - s.a0), 0);
     h.append(el('b', null, fmtT(rt.meta.time)), el('span', null, [rt.meta.transfers ? `환승 ${rt.meta.transfers}회` : '환승 없음', won(rt.meta.fare), `걷기 ${fmtM(walkM)}`].filter(Boolean).join(' · ')));
     b.append(h, legChips(rt));
+    // 첫 탈것이 버스면 실제 도착 예정과 '언제 나서면 되는지'를 붙인다
+    const fb = firstBus(rt);
+    if (fb) {
+      wantBus(fb.seg, 600000);
+      const adv = busAdvice(busArrivals(fb.seg), fb.walk);
+      if (adv) { const p = el('p', 'bus ' + adv.kind, adv.text); b.append(p); }
+    }
     b.onclick = () => { S.tIdx = i; pickRoute(); renderSheet(); fitPts(rt.pts); };
     o.append(b);
   });
@@ -518,6 +595,7 @@ function applyAlong(along, d) {
     if (!next && S.remain < CFG.LOOK) S.target = S.dest;
     S.atStop = !!next && seg.a1 - pr.along < 15;
     const turn = rt.turns.find(t => t.along > pr.along + 5 && t.along <= seg.a1);
+    S.turnD = turn ? turn.along - pr.along : null;
     S.nextText = turn ? `${fmtM(turn.along - pr.along)} 앞 · ${turn.text}`
       : next ? `${fmtM(seg.a1 - pr.along)} 앞 ${next.stops[0] || '정류장'}에서 ${lineName(next)} 타기` : '';
   } else {
@@ -576,6 +654,17 @@ function render() {
   $('#boardBtn').hidden = true;
   $('#gRemain').textContent = fmtM(S.remain); $('#gEta').textContent = fmtT(S.eta);
   $('#gNext').textContent = S.nextText || '';
+  const busSeg = seg.type === 'BUS' ? seg : (seg.type === 'WALK' && S.nextSeg && S.nextSeg.type === 'BUS') ? S.nextSeg : null;
+  if (busSeg && !S.boarded.has(S.route.segs.indexOf(busSeg))) wantBus(busSeg, 28000);
+  // 버스 정류장으로 걸어가는 중이면(꺾는 곳이 가깝지 않을 때) 버스가 언제 오는지, 지금 걸음으로 탈 수 있는지 알려 준다
+  if (seg.type === 'WALK' && !S.atStop && S.nextSeg && S.nextSeg.type === 'BUS' && !(S.turnD != null && S.turnD < 60)) {
+    const arr = busArrivals(S.nextSeg), walkSec = Math.max(0, seg.a1 - S.along) / CFG.WALK_MPS;
+    if (arr && arr.length) {
+      const ok = arr.find(a => a.t >= walkSec - 20), a = ok || arr[0], slack = a.t - walkSec;
+      $('#gNext').textContent = !ok ? `${a.route}번 ${fmtArr(a.t)} · 이번 차는 놓칠 것 같아요`
+        : `${a.route}번 ${fmtArr(a.t)} · ${slack < 30 ? '조금 서두르세요' : '지금 걸음이면 넉넉해요'}`;
+    }
+  }
   if (seg.type !== 'WALK' || S.atStop) {
     const ride = seg.type !== 'WALK' ? seg : S.nextSeg, key = S.route.segs.indexOf(ride), waiting = S.atStop || !S.boarded.has(key);
     // 아직 안 탔는데 정류장에서 40m 넘게 멀어졌으면 돌아가라고 알려 준다
@@ -598,8 +687,11 @@ function render() {
     // 지하철은 타는 쪽(승강장)을 헷갈리기 쉬워 다음 역 방향을 같이 알려 준다
     const dir = ride.type === 'SUBWAY' && ride.stops[1] ? ` · ${ride.stops[1]} 방향` : '';
     const st0 = stopName(ride, ride.stops[0]);
+    // 버스를 기다리는 중이면 실제 도착 예정을 보여 준다
+    const arr = waiting && ride.type === 'BUS' ? busArrivals(ride) : null;
+    const soon = arr && arr[0] ? `${arr[0].route}번 ${arr[0].t <= 60 ? '곧 도착해요' : fmtArr(arr[0].t) + ' 도착'}${arr[0].n ? ` · ${arr[0].n}정거장 전` : ''}` : '';
     $('#gSub').textContent = strayed ? `정류장에서 멀어졌어요 · ${st0}${ro(st0)} 돌아가세요`
-      : waiting ? `${ride.stops[0] || '이 정류장'}에서 기다리세요${dir}` : `${last}에서 내려요${S.dr ? ' · 시간으로 짐작 중' : ''}`;
+      : waiting ? (soon || `${ride.stops[0] || '이 정류장'}에서 기다리세요${dir}`) : `${last}에서 내려요${S.dr ? ' · 시간으로 짐작 중' : ''}`;
     if (waiting) $('#gNext').textContent = `${last}에서 내려요`;
     return;
   }

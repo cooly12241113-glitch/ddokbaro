@@ -82,6 +82,9 @@ body.sheet #hint,body.nav #hint,body.demo #demoBtn{display:none}
 .leg{border-radius:6px;padding:1px 7px;font-weight:700;color:#fff;white-space:nowrap}
 .leg.w{background:var(--soft);color:var(--mute);font-weight:600}
 .legs .sep{color:var(--mute)}
+.opt .bus{margin:7px 0 0;font-size:13.5px;font-weight:700;display:flex;align-items:center;gap:6px}
+.opt .bus::before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor;flex:none}
+.opt .bus.now{color:var(--ok)}.opt .bus.wait{color:var(--blue)}.opt .bus.late{color:var(--warn)}.opt .bus.none{color:var(--mute);font-weight:500}
 #kLink{display:inline-block;margin-top:10px;font-size:14px;color:var(--mute)}
 #guide{position:fixed;z-index:600;left:0;right:0;bottom:0;height:var(--gh);background:var(--card);border-radius:24px 24px 0 0;box-shadow:0 -8px 30px rgba(0,0,0,.18);padding:16px 18px calc(env(safe-area-inset-bottom) + 14px);display:grid;grid-template-rows:auto minmax(0,1fr) auto auto auto;gap:10px}
 /* 승차·하차 버튼: 아래 줄 가운데(소리 켬 | 승차·하차 | 안내 종료)에 노선색으로. 기다릴 땐 승차, 타고 가는 중엔 하차 */
@@ -224,6 +227,6 @@ body.nav #toast{bottom:calc(var(--gh) + 76px)}
 <div id="setup" hidden><div><h1>설정이 필요해요</h1><p id="setupMsg"></p></div></div>
 
 <script src="config.js?v=2"></script>
-<script src="app.js?v=10"></script>
+<script src="app.js?v=11"></script>
 </body>
 </html>
