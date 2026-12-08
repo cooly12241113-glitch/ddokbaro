@@ -23,9 +23,14 @@ let toastT;
 const toast = (msg, ms = 2600) => { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), ms); };
 const setup = msg => { $('#setupMsg').textContent = msg; $('#setup').hidden = false; };
 
-async function getJSON(url) {
+async function getJSON(url, tries = 2) {
   const ac = new AbortController(), t = setTimeout(() => ac.abort(), 12000);
   try { const r = await fetch(url, { signal: ac.signal }); if (!r.ok) throw new Error('HTTP ' + r.status); return await r.json(); }
+  catch (e) {
+    // 휴대폰 데이터가 잠깐 끊기면 연결이 닫히곤 한다. 시간 초과·요청 오류(4xx)가 아니면 한 번 더 시도한다
+    if (tries > 1 && e.name !== 'AbortError' && !/^HTTP 4/.test(e.message)) { await new Promise(r => setTimeout(r, 600)); return getJSON(url, tries - 1); }
+    throw e;
+  }
   finally { clearTimeout(t); }
 }
 
@@ -337,7 +342,7 @@ function legChips(rt) {
   rt.segs.forEach((s, i) => {
     if (i) box.append(el('span', 'sep', '›'));
     if (s.type === 'WALK') box.append(el('span', 'leg w', '도보 ' + fmtT(s.time || (s.a1 - s.a0) / CFG.WALK_MPS)));
-    else box.append(el('span', 'leg ' + (s.type === 'BUS' ? 'b' : 's'), (s.type === 'BUS' ? '버스 ' : '') + (s.lines.slice(0, 2).join('·') || (s.type === 'BUS' ? '' : '지하철'))));
+    else box.append(el('span', 'leg ' + (s.type === 'BUS' ? 'b' : 's'), (s.type === 'BUS' ? '버스 ' : '') + (s.lines.slice(0, 2).join('·') || (s.type === 'BUS' ? '' : '지하철')) + (express(s) ? ' 급행' : '')));
   });
   return box;
 }
@@ -350,7 +355,7 @@ function renderSheet() {
   else if (S.loading) o.append(el('p', 'note', '카카오 길찾기로 경로를 찾는 중…'));
   else if (S.mode === 'walk') {
     const chips = el('div', 'chips');
-    [['BROAD_FIRST', '큰길 우선'], ['SHORTEST', '최단 거리'], ['ACCESSIBLE', '계단 없는 길']].forEach(([v, label]) => {
+    [['BROAD_FIRST', '큰길 우선'], ['SHORTEST', '최단 거리'], ['ACCESSIBLE', '편안한 길']].forEach(([v, label]) => {
       const b = el('button', null, label); b.type = 'button'; b.setAttribute('aria-pressed', String(S.walkMode === v));
       b.onclick = () => { if (S.walkMode !== v) { S.walkMode = v; reloadWalk(); } };
       chips.append(b);
@@ -395,13 +400,16 @@ function pointAt(al) {
   for (let i = 1; i < pts.length; i++) if (cum[i] >= al) { const seg = cum[i] - cum[i - 1], t = seg ? (al - cum[i - 1]) / seg : 0; return [pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * t, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * t]; }
   return pts[pts.length - 1];
 }
-const lineName = s => s.type === 'BUS' ? `${s.lines.slice(0, 2).join('·')}번 버스`.replace(/^번 /, '') : (s.lines[0] || '지하철');
+// 같은 노선이라도 급행·일반은 걸리는 시간이 달라서 꼭 구분해 보여 준다(카카오맵과 같게)
+const express = s => s.type === 'SUBWAY' && s.vtype === '급행';
+const lineName = s => s.type === 'BUS' ? `${s.lines.slice(0, 2).join('·')}번 버스`.replace(/^번 /, '') : (s.lines[0] || '지하철') + (express(s) ? ' 급행' : '');
 // 배지: 노선 번호는 한 줄에 하나씩 크게, '번 버스'는 아래에 작게 (긴 번호가 상자 밖으로 넘치지 않게)
 function setBadge(s) {
   const b = $('#badge'), nums = s.type === 'BUS' && s.lines.length ? s.lines.slice(0, 2) : [s.lines[0] || '지하철'];
   b.className = (s.type === 'SUBWAY' ? 's' : '') + (nums.some(n => n.length > 5) ? ' long' : '');
   b.replaceChildren(...nums.map(n => Object.assign(document.createElement('b'), { textContent: n })));
-  if (s.type === 'BUS') b.append(Object.assign(document.createElement('small'), { textContent: '번 버스' }));
+  const tag = s.type === 'BUS' ? '번 버스' : express(s) ? '급행' : '';
+  if (tag) b.append(Object.assign(document.createElement('small'), { textContent: tag }));
 }
 const segTime =(s, part) => (s.time != null ? s.time : (s.a1 - s.a0) / CFG.WALK_MPS) * part;
 
@@ -433,7 +441,9 @@ function onNavPos() {
   } else {
     S.target = null; S.atStop = false;
     const left = seg.a1 - pr.along, key = rt.segs.indexOf(seg);
-    S.nextText = `내릴 곳: ${seg.stops[seg.stops.length - 1] || '하차 정류장'}` + (next && next.type !== 'WALK' ? ` → ${lineName(next)} 환승` : '');
+    // 갈아타는 길에 짧은 도보가 끼어 있어도(지하철 환승 통로 등) 다음에 탈 것을 알려 준다
+    const after = rt.segs.slice(rt.segs.indexOf(seg) + 1).find(s => s.type !== 'WALK');
+    S.nextText = `내릴 곳: ${seg.stops[seg.stops.length - 1] || '하차 정류장'}` + (after ? ` → ${lineName(after)} 환승` : '');
     if (left < CFG.GETOFF && pr.along - seg.a0 > 50 && !S.alerted.has(key)) {
       S.alerted.add(key);
       showAlarm('info', '곧 내려요!', `${seg.stops[seg.stops.length - 1] || '다음 정류장'}에서 내릴 준비를 하세요`);
@@ -486,7 +496,9 @@ function render() {
     // 정류장 좌표가 없어 남은 정거장 수는 남은 거리 비율로 어림한다
     const left = ride.a1 - Math.max(S.along, ride.a0), n = ride.stops.length - 1;
     const nLeft = n > 0 ? Math.max(1, Math.ceil(n * left / Math.max(1, ride.a1 - ride.a0))) : 0;
-    $('#gSub').textContent = waiting ? `${ride.stops[0] || '이 정류장'}에서 기다리세요` : `${nLeft ? `약 ${nLeft}정거장 · ` : ''}${fmtM(left)} 남았어요`;
+    // 지하철은 타는 쪽(승강장)을 헷갈리기 쉬워 다음 역 방향을 같이 알려 준다
+    const dir = ride.type === 'SUBWAY' && ride.stops[1] ? ` · ${ride.stops[1]} 방향` : '';
+    $('#gSub').textContent = waiting ? `${ride.stops[0] || '이 정류장'}에서 기다리세요${dir}` : `${nLeft ? `약 ${nLeft}정거장 · ` : ''}${fmtM(left)} 남았어요`;
     return;
   }
   const diff = diffNow();
