@@ -16,8 +16,12 @@ const won = v => v ? v.toLocaleString('ko-KR') + '원' : '';
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
 // 판정 기준: 화살표와 몸 방향 차이가 OK 이하면 정상, WARN 초과가 DELAY 동안 이어지면 경고
-const CFG = { LOOK: 25, OK: 35, WARN: 70, CLEAR: 45, OFF: 35, ARRIVE: 15, DELAY: 1200, REPEAT: 3000, GETOFF: 400, WALK_MPS: 1.2 };
-const S = { pos: null, heading: null, src: null, dest: null, destName: '', route: null, along: 0, off: 0, nav: false, demo: false, wrongSince: 0, lastAlarm: 0, alarming: false, lastReroute: 0, arrived: false, sound: true, follow: true, target: null, sensors: false, mode: 'walk', walkMode: 'BROAD_FIRST', walk: null, transit: [], tIdx: 0, seg: null, alerted: new Set(), req: 0 };
+const CFG = { LOOK: 25, OK: 35, WARN: 70, CLEAR: 45, OFF: 35, ARRIVE: 15, DELAY: 1200, REPEAT: 3000, GETOFF: 400, WALK_MPS: 1.2,
+  // 탈것 판단: 시속 15km(4m/s) 넘게 움직이면 탄 것, 경로에서 150m 넘게 벗어나거나 거꾸로 가면 잘못 탄 것,
+  // 정확한 위치가 20초 넘게 안 오면(지하) 시간으로 짐작, 오차 100m 넘는 위치는 대중교통 안내에 안 쓴다
+  RIDE_MPS: 4, WRONG: 150, STALE: 20000, POOR_ACC: 100 };
+const S = { pos: null, heading: null, src: null, dest: null, destName: '', route: null, along: 0, off: 0, nav: false, demo: false, wrongSince: 0, lastAlarm: 0, alarming: false, lastReroute: 0, arrived: false, sound: true, follow: true, target: null, sensors: false, mode: 'walk', walkMode: 'BROAD_FIRST', walk: null, transit: [], tIdx: 0, seg: null, alerted: new Set(), req: 0,
+  boarded: new Set(), boardAt: null, forceSeg: null, hist: [], speed: 0, gpsSpeed: null, fastN: 0, maxAlong: 0, lastFixT: 0, dr: null, wrongN: 0, lastWrong: 0 };
 
 let toastT;
 const toast = (msg, ms = 2600) => { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), ms); };
@@ -57,7 +61,7 @@ function initMap() {
   places = new K.services.Places();
   geocoder = new K.services.Geocoder();
   K.event.addListener(map, 'dragstart', () => { S.follow = false; });
-  K.event.addListener(map, 'click', e => { if (S.demo) setPos([e.latLng.getLat(), e.latLng.getLng()], 5); });
+  K.event.addListener(map, 'click', e => { if (S.demo) setPos([e.latLng.getLat(), e.latLng.getLng()], 5, null, 0); });
   K.event.addListener(map, 'rightclick', e => { if (!S.nav) pickAt(e.latLng); });
   // 길게 누르기로 목적지 고르기
   const box = $('#map'); let t = null, sx = 0, sy = 0;
@@ -100,7 +104,16 @@ function setPos(p, acc, gpsHead, speed) {
   if (S.src !== 'compass' && S.src !== 'demo' && gpsHead != null && !isNaN(gpsHead) && speed > 0.6) setHeading(gpsHead, 'gps');
   if (first && !S.nav && !S.dest) setView(p, 3);
   if (S.dest && !S.walk && !S.loading) loadRoutes();
-  if (S.nav) { onNavPos(); if (S.follow) map.panTo(LL(p)); }
+  const good = acc == null || acc <= CFG.POOR_ACC;
+  // GPS가 속도를 알려 주면(0 포함) 그걸 믿고, 모르면(null·-1) 위치 변화로 계산한다
+  if (good) { S.lastFixT = Date.now(); S.gpsSpeed = speed != null && speed >= 0 ? speed : null; }
+  if (!S.nav) return;
+  if (S.follow) map.panTo(LL(p));
+  // 대중교통 안내 중엔 오차 큰 위치(지하 와이파이 위치 등)는 버린다. 도보 안내는 그대로 따라간다
+  if (!good && S.route && S.route.meta.kind === 'transit') return;
+  // 지하에서 짐작하던 중 진짜 위치가 다시 잡히면 짐작을 끝낸다(짐작이 앞서 있을 수 있어 시작점부터 다시 맞춘다)
+  if (S.dr) { S.along = S.dr.al0; S.dr = null; }
+  onNavPos();
 }
 
 // ---------- 위치(GPS) ----------
@@ -422,6 +435,8 @@ function inkOn(hex) {
 const paint = (el, s) => { const c = lineColor(s); el.style.background = c; el.style.color = inkOn(c); };
 // 받침 있는 말 뒤엔 '으로', 없거나 ㄹ 받침이면 '로'
 const ro = w => { const c = w.charCodeAt(w.length - 1) - 0xAC00; return c >= 0 && c < 11172 && c % 28 && c % 28 !== 8 ? '으로' : '로'; };
+// 정류장 이름 뒤에 지하철은 '역', 버스는 ' 정류장'을 붙인다(이미 붙어 있으면 그대로)
+const stopName = (s, name) => name ? name + (/(정류장|역|\))$/.test(name) ? '' : s.type === 'SUBWAY' ? '역' : ' 정류장') : (s.type === 'SUBWAY' ? '역' : '정류장');
 const lineName = s => s.type === 'BUS' ? `${s.lines.slice(0, 2).join('·')}번 버스`.replace(/^번 /, '') : (s.lines[0] || '지하철') + (express(s) ? ' 급행' : '');
 // 배지: 노선 번호는 한 줄에 하나씩 크게, '번 버스'는 아래에 작게 (긴 번호가 상자 밖으로 넘치지 않게)
 function setBadge(s) {
@@ -435,11 +450,58 @@ const segTime =(s, part) => (s.time != null ? s.time : (s.a1 - s.a0) / CFG.WALK_
 
 function onNavPos() {
   if (!S.route || S.arrived) return;
-  const rt = S.route, pr = project(S.pos);
-  S.along = pr.along; S.offD = pr.d;
-  S.remain = rt.len - pr.along;
+  const pr = project(S.pos);
   if (dist(S.pos, S.dest) < CFG.ARRIVE) return arrive();
-  const i = rt.segs.findIndex(s => pr.along <= s.a1 + 1), si = i < 0 ? rt.segs.length - 1 : i;
+  trackMotion(pr);
+  if (checkWrongRide(pr)) return;
+  applyAlong(pr.along, pr.d);
+}
+// 속도: GPS가 준 값이 있으면 그것, 없으면 최근 12초(최소 5초) 동안 움직인 거리로 구한다.
+// 위치가 한 번 튀는 것(GPS 보정)에 속지 않게 빠른 판정이 두 번 이어져야 '탄 것'으로 본다
+function trackMotion(pr) {
+  const now = Date.now();
+  const prev = S.hist[S.hist.length - 1], gap = prev ? (now - prev.t) / 1000 : 0;
+  S.hist.push({ t: now, p: S.pos });
+  while (S.hist.length > 1 && now - S.hist[0].t > 12000) S.hist.shift();
+  const o = S.hist[0], dt = (now - o.t) / 1000;
+  S.speed = S.gpsSpeed != null ? S.gpsSpeed : dt >= 5 ? dist(o.p, S.pos) / dt : 0;
+  S.fastN = S.speed >= CFG.RIDE_MPS ? S.fastN + 1 : 0;
+  // 갔다가 되돌아오는 노선에서 위치가 앞쪽 구간으로 순간 튀는 경우가 있어, 말이 되는 만큼(최대 시속 144km) 나아간 것만 기록한다
+  if (!prev || pr.along - S.along <= 50 + 40 * gap) S.maxAlong = Math.max(S.maxAlong, pr.along);
+}
+// 탈것 위에서 경로를 150m 넘게 벗어나거나 거꾸로 가면 다른 차를 탔거나 반대 방향이다. 두 번 이어지면 경고하고 새 길을 찾는다
+function checkWrongRide(pr) {
+  const rt = S.route, seg = S.seg;
+  if (rt.meta.kind !== 'transit' || !seg) return false;
+  const riding = (seg.type !== 'WALK' && S.boarded.has(rt.segs.indexOf(seg))) || S.fastN >= 2;
+  const bad = riding && (pr.d > CFG.WRONG || S.maxAlong - pr.along > CFG.WRONG);
+  S.wrongN = bad ? S.wrongN + 1 : 0;
+  if (S.wrongN < 2 || Date.now() - S.lastWrong < 60000) return false;
+  S.lastWrong = Date.now(); S.wrongN = 0;
+  const back = pr.d <= CFG.WRONG;
+  showAlarm('bad', back ? '반대 방향으로 가고 있어요!' : '경로와 다른 길로 가고 있어요!', `다른 ${seg.type === 'SUBWAY' ? '열차' : '차'}를 탔을 수 있어요. 다음 ${seg.type === 'SUBWAY' ? '역' : '정류장'}에서 내리세요. 지금 위치에서 새 길을 찾을게요`);
+  buzz([400, 150, 400, 150, 400]); beep(440, 4);
+  setTimeout(() => { if (!S.alarming) $('#alarm').hidden = true; }, 8000);
+  rerouteTransit();
+  return true;
+}
+async function rerouteTransit() {
+  const r = await fetchTransit(S.pos, S.dest);
+  if (!S.nav) return;
+  if (!r.routes || !r.routes.length) { toast('새 길을 못 찾았어요. 내린 뒤 다시 검색해 주세요', 4500); return; }
+  S.transit = r.routes; S.tIdx = 0; setNavRoute(r.routes[0]);
+  toast('지금 위치에서 새 길로 안내할게요', 3000);
+}
+function resetTrack() { S.fastN = 0; S.boardAt = null; S.forceSeg = null; S.along = 0; S.maxAlong = 0; S.hist = []; S.boarded = new Set(); S.alerted = new Set(); S.dr = null; S.wrongN = 0; S.off = 0; }
+function setNavRoute(rt) { S.route = rt; resetTrack(); clearLines(); drawRoute(rt); onNavPos(); }
+function applyAlong(along, d) {
+  const rt = S.route, pr = { along, d };
+  S.along = along; S.offD = d;
+  S.remain = rt.len - along;
+  const i = rt.segs.findIndex(s => pr.along <= s.a1 + 1);
+  let si = i < 0 ? rt.segs.length - 1 : i;
+  // 승차·하차 버튼을 눌렀으면 위치가 아직 그 앞 구간(정류장 앞·내린 정류장)이어도 다음 구간으로 넘어간다
+  if (S.forceSeg != null && si < S.forceSeg && along >= rt.segs[S.forceSeg].a0 - 80) si = S.forceSeg;
   const seg = rt.segs[si], next = rt.segs[si + 1];
   S.seg = seg; S.nextSeg = next;
   // 남은 시간: 지금 구간의 남은 비율 + 이후 구간
@@ -447,7 +509,7 @@ function onNavPos() {
   S.eta = segTime(seg, Math.max(0, part)) + rt.segs.slice(si + 1).reduce((a, s) => a + segTime(s, 1), 0);
 
   if (seg.type === 'WALK') {
-    if (seg.access && !seg.refining) { seg.refining = true; refineSeg(si); }
+    if (seg.access && !seg.refining && !S.dr) { seg.refining = true; refineSeg(si); }
     S.off = pr.d > CFG.OFF ? S.off + 1 : 0;
     if (S.off >= 3 && rt.meta.kind === 'walk' && Date.now() - S.lastReroute > 15000) { reroute(); return; }
     // 경로에서 떨어져 있으면 가까운 경로 지점부터, 아니면 25m 앞 지점을 가리킨다(정류장 너머로는 가리키지 않음)
@@ -464,9 +526,15 @@ function onNavPos() {
     // 갈아타는 길에 짧은 도보가 끼어 있어도(지하철 환승 통로 등) 다음에 탈 것을 알려 준다
     const after = rt.segs.slice(rt.segs.indexOf(seg) + 1).find(s => s.type !== 'WALK');
     S.nextText = after ? `내린 뒤 ${lineName(after)}${ro(lineName(after))} 갈아타요` : '내린 뒤 걸어서 목적지로 가요';
-    if (left < CFG.GETOFF && pr.along - seg.a0 > 50 && !S.alerted.has(key)) {
+    // 정류장 근처를 걷는 것과 구분하려고, 빠르게(시속 15km+) 경로를 따라 25m 넘게 갔거나 300m 넘게 갔을 때만 탄 것으로 본다
+    if (!S.boarded.has(key) && (S.dr || (S.fastN >= 2 && pr.along - seg.a0 > 25) || pr.along - seg.a0 > 300)) { S.boarded.add(key); buzz(60); }
+    // '곧 내려요'는 내리기 약 90초 전(이 구간 평균 속도로 환산, 최소 400m)에. 지하철은 400m면 30초도 안 남는다
+    const warnM = Math.max(CFG.GETOFF, (seg.time ? (seg.a1 - seg.a0) / seg.time : 8) * 90);
+    if (S.boarded.has(key) && left < warnM && pr.along - seg.a0 > 50 && !S.alerted.has(key)) {
       S.alerted.add(key);
-      showAlarm('info', '곧 내려요!', `${seg.stops[seg.stops.length - 1] || '다음 정류장'}에서 내릴 준비를 하세요`);
+      const stop = seg.stops[seg.stops.length - 1] || '다음 정류장';
+      if (S.dr) showAlarm('info', '곧 내려요! (시간으로 짐작)', `지하라 위치가 안 잡혀요. ${stop}${seg.type === 'SUBWAY' && !/역$/.test(stop) ? '역' : ''} 안내 방송을 잘 들어 주세요`);
+      else showAlarm('info', '곧 내려요!', `${stop}에서 내릴 준비를 하세요`);
       buzz([500, 200, 500]); beep(660, 3);
       setTimeout(() => { if (!S.alarming) $('#alarm').hidden = true; }, 6000);
     }
@@ -482,19 +550,19 @@ async function refineSeg(si) {
   const turns = [...rt.turns.filter(t => t.along < seg.a0), ...w.turns].map(t => ({ p: t.p, text: t.text }));
   const last = segs[segs.length - 1].pts;
   S.route = build(segs[0].pts[0], last[last.length - 1], segs, turns, rt.meta);
-  S.along = S.route.segs[si].a0;
+  S.along = S.maxAlong = S.route.segs[si].a0;
   clearLines(); drawRoute(S.route); onNavPos();
 }
 async function reroute() {
   S.lastReroute = Date.now(); S.off = 0;
   toast('경로를 벗어났어요. 새 경로를 찾는 중…');
-  S.walk = await fetchWalk(S.pos, S.dest); S.route = S.walk; S.along = 0; clearLines(); drawRoute(S.route); onNavPos();
+  S.walk = await fetchWalk(S.pos, S.dest); S.route = S.walk; S.along = S.maxAlong = 0; clearLines(); drawRoute(S.route); onNavPos();
 }
 function arrive() {
   S.arrived = true; clearAlarm();
   const g = $('#guide'); g.dataset.s = 'done';
   $('#gHead').textContent = '도착했어요!'; $('#gSub').textContent = '안내를 마칠게요. 수고했어요.';
-  $('#gRemain').textContent = '0m'; $('#gEta').textContent = '–'; $('#gNext').textContent = '';
+  $('#gRemain').textContent = '0m'; $('#gEta').textContent = '–'; $('#gNext').textContent = ''; $('#boardBtn').hidden = true;
   setArrow(0); buzz([100, 80, 100, 80, 300]); beep(1320, 3);
 }
 
@@ -505,13 +573,18 @@ const walking = () => S.nav && !S.arrived && S.seg && S.seg.type === 'WALK' && !
 function render() {
   if (!S.nav || S.arrived || !S.seg) return;
   const g = $('#guide'), seg = S.seg;
+  $('#boardBtn').hidden = true;
   $('#gRemain').textContent = fmtM(S.remain); $('#gEta').textContent = fmtT(S.eta);
   $('#gNext').textContent = S.nextText || '';
   if (seg.type !== 'WALK' || S.atStop) {
-    const ride = seg.type !== 'WALK' ? seg : S.nextSeg, waiting = S.atStop || S.along - seg.a0 < 30;
+    const ride = seg.type !== 'WALK' ? seg : S.nextSeg, key = S.route.segs.indexOf(ride), waiting = S.atStop || !S.boarded.has(key);
+    // 아직 안 탔는데 정류장에서 40m 넘게 멀어졌으면 돌아가라고 알려 준다
+    const strayed = seg.type !== 'WALK' && waiting && S.along - seg.a0 > 40;
     g.dataset.s = waiting ? 'board' : 'ride';
     setBadge(ride);
-    const col = lineColor(ride); g.style.setProperty('--lc', col);
+    const col = lineColor(ride); g.style.setProperty('--lc', col); g.style.setProperty('--lci', inkOn(col));
+    // 기다릴 땐 '승차', 타고 가는 중엔 '하차' (탄 구간이 확인된 뒤에만 하차)
+    const bb = $('#boardBtn'); bb.hidden = false; bb.textContent = waiting ? '승차' : '하차'; bb.dataset.act = waiting ? 'on' : 'off';
     const short = ride.type === 'BUS' && ride.lines.length ? `${ride.lines.slice(0, 2).join('·')}번` : lineName(ride);
     $('#gHead').textContent = waiting ? `${lineName(ride)} 타세요` : `${short} 타고 가는 중`;
     // 정류장 좌표가 없어 남은 정거장 수는 남은 거리 비율로 어림한다
@@ -524,7 +597,9 @@ function render() {
     else { const d = fmtM(left), u = d.match(/[a-z]+$/)[0]; $('#rNum').textContent = d.slice(0, -u.length); $('#rLbl').textContent = u + (waiting ? ' 가요' : ' 남았어요'); }
     // 지하철은 타는 쪽(승강장)을 헷갈리기 쉬워 다음 역 방향을 같이 알려 준다
     const dir = ride.type === 'SUBWAY' && ride.stops[1] ? ` · ${ride.stops[1]} 방향` : '';
-    $('#gSub').textContent = waiting ? `${ride.stops[0] || '이 정류장'}에서 기다리세요${dir}` : `${last}에서 내려요`;
+    const st0 = stopName(ride, ride.stops[0]);
+    $('#gSub').textContent = strayed ? `정류장에서 멀어졌어요 · ${st0}${ro(st0)} 돌아가세요`
+      : waiting ? `${ride.stops[0] || '이 정류장'}에서 기다리세요${dir}` : `${last}에서 내려요${S.dr ? ' · 시간으로 짐작 중' : ''}`;
     if (waiting) $('#gNext').textContent = `${last}에서 내려요`;
     return;
   }
@@ -536,8 +611,7 @@ function render() {
   }
   setArrow(diff);
   const a = Math.abs(diff), side = diff > 0 ? '오른쪽' : '왼쪽';
-  const stop = S.nextSeg && (S.nextSeg.stops[0] || '정류장');
-  const toStop = stop ? `${stop}${/(정류장|역|\))$/.test(stop) ? '' : ' 정류장'} 쪽으로 걸어가세요` : '화살표 쪽으로 쭉 걸어가세요';
+  const toStop = S.nextSeg ? `${stopName(S.nextSeg, S.nextSeg.stops[0])} 쪽으로 걸어가세요` : '화살표 쪽으로 쭉 걸어가세요';
   if (a <= CFG.OK) { g.dataset.s = 'ok'; $('#gHead').textContent = '이 방향이 맞아요'; $('#gSub').textContent = S.offD > 20 ? '화살표를 따라 길로 돌아가세요' : toStop; }
   else if (a <= CFG.WARN) { g.dataset.s = 'warn'; $('#gHead').textContent = `${side}으로 조금 도세요`; $('#gSub').textContent = `${Math.round(a)}° 정도 틀어져 있어요`; }
   else { g.dataset.s = 'bad'; $('#gHead').textContent = a > 140 ? '반대 방향이에요!' : `${side}으로 도세요!`; $('#gSub').textContent = `몸을 ${side}으로 ${Math.round(a)}° 돌리세요`; }
@@ -567,11 +641,39 @@ function alarmTick() {
 function clearAlarm() { S.alarming = false; S.wrongSince = 0; $('#alarm').hidden = true; }
 setInterval(alarmTick, 250);
 
+// 지하철은 땅속에서 GPS가 끊긴다. 정확한 위치가 20초 넘게 안 오면 카카오가 준 구간 소요시간으로 어디쯤인지 짐작해
+// 화면과 '곧 내려요' 알림을 이어 간다. 기다린 시간을 0으로 잡아 실제보다 조금 일찍 알린다(늦는 것보다 안전)
+function deadReckon() {
+  if (!S.nav || S.arrived || !S.route || S.route.meta.kind !== 'transit' || !S.seg) return;
+  const now = Date.now(), segs = S.route.segs;
+  if (!S.dr) {
+    if (now - S.lastFixT < CFG.STALE) return;
+    const si = segs.indexOf(S.seg);
+    const cand = S.seg.type === 'SUBWAY' ? si : (S.seg.type === 'WALK' && S.nextSeg && S.nextSeg.type === 'SUBWAY' && S.seg.a1 - S.along < 200) ? si + 1 : -1;
+    if (cand < 0) return;
+    const t0 = S.boardAt && S.boardAt.key === cand ? Math.max(S.boardAt.t, S.lastFixT) : S.lastFixT;
+    // 열차 구간이면 거기서부터, 역으로 걸어가는 중(환승 통로 포함)이면 남은 걷는 시간부터 센다
+    S.dr = cand === si ? { t0, al0: Math.max(S.along, segs[cand].a0), si: cand } : { t0, al0: S.along, si };
+    toast('지하라 위치가 안 잡혀요. 열차 시간으로 어디쯤인지 짐작해 알려 드릴게요', 4500);
+  }
+  // 지하철과 그 사이 환승 통로만 따라간다(버스·마지막 도보는 지상이라 GPS가 다시 잡힌다)
+  let t = (now - S.dr.t0) / 1000, al = S.dr.al0;
+  for (let i = S.dr.si; i < segs.length; i++) {
+    const s = segs[i];
+    if (s.type === 'BUS' || (s.type === 'WALK' && !(segs[i + 1] && segs[i + 1].type === 'SUBWAY'))) break;
+    const from = Math.max(al, s.a0), len = s.a1 - from, full = s.a1 - s.a0, dur = segTime(s, full > 0 ? len / full : 0);
+    if (t < dur) { al = from + (dur > 0 ? len * t / dur : len); break; }
+    t -= dur; al = s.a1;
+  }
+  applyAlong(al, 0);
+}
+setInterval(deadReckon, 2000);
+
 // ---------- 안내 시작·종료 ----------
 $('#go').onclick = async () => {
   unlockAudio(); await enableSensors(); keepAwake();
   if (!S.route) return;
-  S.nav = true; S.arrived = false; S.along = 0; S.off = 0; S.follow = true; S.alerted = new Set();
+  S.nav = true; S.arrived = false; S.follow = true; resetTrack(); S.lastFixT = Date.now();
   document.body.classList.add('nav'); $('#guide').hidden = false; $('#guide').dataset.s = 'wait';
   // 지도 영역이 줄어든 뒤에 내 위치를 가운데로 맞춘다(바로 맞추면 줄기 전 크기 기준이라 화면 밖으로 밀린다)
   const center = () => { if (!S.nav) return; map.relayout(); setView(S.pos, 2); };
@@ -586,6 +688,28 @@ function stopNav() {
   if (S.route) fitPts(S.route.pts);
 }
 $('#stop').onclick = () => { stopNav(); if (S.arrived) cancelDest(); };
+// 승차·하차 버튼: 자동 판단(속도·위치)을 기다리지 않고 바로 넘어간다.
+// 승차: 지하철이면 누른 시각부터 시간을 재서 내릴 역을 짐작한다. 하차: 다음 구간(걷기·환승) 안내로 넘어간다
+$('#boardBtn').onclick = () => {
+  if (!S.nav || !S.seg) return;
+  const segs = S.route.segs, now = Date.now();
+  if ($('#boardBtn').dataset.act === 'off') {
+    const key = segs.indexOf(S.seg); if (S.seg.type === 'WALK' || key < 0) return;
+    S.alerted.add(key); S.dr = null; S.lastFixT = now; clearAlarm();
+    if (key + 1 < segs.length) S.forceSeg = key + 1;
+    const after = segs.slice(key + 1).find(s => s.type !== 'WALK');
+    buzz(60); toast(after ? `하차 확인! ${lineName(after)} 타는 곳으로 안내할게요` : '하차 확인! 이제 걸어서 목적지로 안내할게요', 3000);
+    applyAlong(Math.max(S.along, S.seg.a1 + 2), S.offD || 0);
+    return;
+  }
+  const ride = S.seg.type !== 'WALK' ? S.seg : S.nextSeg, key = segs.indexOf(ride);
+  if (!ride || key < 0) return;
+  S.boarded.add(key); S.forceSeg = key; S.boardAt = { key, t: now };
+  if (S.dr) S.dr = { t0: now, al0: ride.a0, si: key }; // 이미 지하에서 짐작 중이면 누른 시각부터 다시 잰다
+  buzz(60); unlockAudio();
+  toast(ride.type === 'SUBWAY' ? '탑승 확인! 지하에서도 시간으로 내릴 역을 알려 드려요' : '탑승 확인! 내리기 전에 알려 드릴게요', 3000);
+  if (S.dr) deadReckon(); else applyAlong(Math.max(S.along, ride.a0), S.offD || 0);
+};
 $('#mute').onclick = () => { S.sound = !S.sound; $('#mute').textContent = S.sound ? '소리 켬' : '소리 끔'; if (S.sound) { unlockAudio(); beep(880, 1); } };
 function cancelDest() {
   S.req++; S.dest = null; S.walk = null; S.transit = []; S.route = null; clearLines();
@@ -598,7 +722,7 @@ $('#locate').onclick = () => { if (S.pos) { S.follow = true; setView(S.pos, Math
 // ---------- 데모 모드: 센서 없이 PC에서도 체험 ----------
 function startDemo() {
   S.demo = true; document.body.classList.add('demo');
-  setPos(S.pos || center(), 5);
+  setPos(S.pos || center(), 5, null, 0);
   setHeading(S.heading ?? 0, 'demo');
   toast('데모: 지도를 누르면 내 위치가 옮겨지고, 위 버튼이나 ← → ↑ 키로 돌고 움직여요', 5000);
 }
@@ -606,8 +730,8 @@ const demoTurn = d => { if (S.demo) { setHeading(n360((S.heading ?? 0) + d), 'de
 // 타는 중에는 경로를 따라 움직이고, 걸을 때는 몸이 향한 쪽으로 움직인다
 const demoMove = () => {
   if (!S.demo || !S.pos) return;
-  if (S.nav && S.seg && S.seg.type !== 'WALK') { setPos(pointAt(S.along + 150), 5); return; }
-  setPos(move(S.pos, S.heading ?? 0, 10), 5);
+  if (S.nav && S.seg && (S.seg.type !== 'WALK' || S.atStop)) { setPos(pointAt(S.along + 150), 5, null, 12); return; }
+  setPos(move(S.pos, S.heading ?? 0, 10), 5, null, 1.2);
 };
 $('#demoBtn').onclick = startDemo;
 $('#dl').onclick = () => demoTurn(-30); $('#dr').onclick = () => demoTurn(30); $('#dw').onclick = demoMove;

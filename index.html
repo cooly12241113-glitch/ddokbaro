@@ -84,6 +84,8 @@ body.sheet #hint,body.nav #hint,body.demo #demoBtn{display:none}
 .legs .sep{color:var(--mute)}
 #kLink{display:inline-block;margin-top:10px;font-size:14px;color:var(--mute)}
 #guide{position:fixed;z-index:600;left:0;right:0;bottom:0;height:var(--gh);background:var(--card);border-radius:24px 24px 0 0;box-shadow:0 -8px 30px rgba(0,0,0,.18);padding:16px 18px calc(env(safe-area-inset-bottom) + 14px);display:grid;grid-template-rows:auto minmax(0,1fr) auto auto auto;gap:10px}
+/* 승차·하차 버튼: 아래 줄 가운데(소리 켬 | 승차·하차 | 안내 종료)에 노선색으로. 기다릴 땐 승차, 타고 가는 중엔 하차 */
+#boardBtn{font-size:19px;letter-spacing:.2em;text-indent:.2em;background:var(--lc,var(--blue));color:var(--lci,#fff);box-shadow:0 6px 18px color-mix(in srgb,var(--lc,#000) 35%,transparent)}
 #guide[data-s=ok]{--state:var(--ok)}#guide[data-s=warn]{--state:var(--warn)}#guide[data-s=bad]{--state:var(--bad)}#guide[data-s=wait]{--state:var(--mute)}#guide[data-s=done],#guide[data-s=ride],#guide[data-s=board]{--state:var(--blue)}
 .status{display:flex;flex-direction:column;align-items:center;text-align:center}
 #gHead{font-size:clamp(24px,7vw,32px);line-height:1.1;font-weight:800;color:var(--state);text-wrap:balance}
@@ -91,7 +93,7 @@ body.sheet #hint,body.nav #hint,body.demo #demoBtn{display:none}
 /* 다이얼은 남은 칸(가로·세로 중 짧은 쪽)에 맞춘다. 사파리는 height:100%를 못 풀어 원이 아래 글자를 덮었다 */
 .dial{position:relative;display:grid;place-items:center;container-type:size;min-height:0}
 .ring{position:relative;width:min(56vw,24vh,240px);width:min(calc(100cqmin - 20px),240px);aspect-ratio:1;border-radius:50%;border:3px solid var(--line);display:grid;place-items:center}
-.ring::before{content:"내 앞";position:absolute;z-index:2;top:-12px;left:50%;transform:translateX(-50%);background:var(--card);padding:0 8px;font-size:13px;line-height:20px;font-weight:700;color:var(--mute)}
+.ring::before{content:"내 앞";position:absolute;z-index:2;top:-12px;left:50%;transform:translateX(-50%);background:var(--card);padding:0 8px;font-size:13px;line-height:20px;font-weight:700;color:var(--mute);white-space:nowrap}
 .ring::after{content:"";position:absolute;z-index:1;inset:-3px;border-radius:50%;border:3px solid transparent;border-top-color:var(--state)}
 #guide[data-s=ride] .ring::before{content:"탑승 중"}#guide[data-s=board] .ring::before{content:"승차 대기"}
 /* 타는 중: 원 둘레를 노선색으로 채워 이번 구간을 얼마나 왔는지 보여 준다(12시 방향부터 시계 방향) */
@@ -105,12 +107,12 @@ body.sheet #hint,body.nav #hint,body.demo #demoBtn{display:none}
 /* 원 안 내용은 다이얼 크기(cqmin)에 맞춰 줄여서 원 테두리에 닿지 않게 한다 */
 #ride{display:none;justify-items:center;align-content:center;gap:4px;text-align:center;max-width:76%}
 #guide[data-s=ride] #ride,#guide[data-s=board] #ride{display:grid}
-#badge{padding:7px 16px;border-radius:12px;color:#fff;font-size:min(24px,9.5cqmin);font-weight:800;text-align:center;line-height:1.15;background:var(--lc,var(--bus));box-shadow:0 4px 14px color-mix(in srgb,var(--lc,#000) 35%,transparent)}
-#rNum{margin-top:2px;font-size:min(60px,23cqmin);line-height:1;font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
-#rLbl{font-size:min(14px,6.5cqmin);font-weight:700;color:var(--mute)}
+#badge{padding:5px 13px;border-radius:12px;color:#fff;font-size:min(23px,8.5cqmin);font-weight:800;text-align:center;line-height:1.15;background:var(--lc,var(--bus));box-shadow:0 4px 14px color-mix(in srgb,var(--lc,#000) 35%,transparent)}
+#rNum{margin-top:2px;font-size:min(58px,20cqmin);line-height:1;font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+#rLbl{font-size:min(14px,6cqmin);font-weight:700;color:var(--mute)}
 #badge b{display:block;white-space:nowrap}
 #badge small{display:block;font-size:.55em;font-weight:700;opacity:.85;margin-top:1px}
-#badge.long{font-size:min(19px,7cqmin)}
+#badge.long{font-size:min(18px,6.5cqmin)}
 #badge.long b{white-space:normal;word-break:keep-all}
 #guide[data-s=ride] #arrow,#guide[data-s=board] #arrow{display:none}
 @keyframes flow{0%,100%{opacity:.3}40%{opacity:1}}
@@ -136,6 +138,8 @@ body.nav #demoPad{z-index:620;top:auto;bottom:calc(var(--gh) + 14px);left:12px;t
 #demoPad i{align-self:center;white-space:nowrap;font-style:normal;font-size:12px;color:var(--mute);padding:0 4px}
 #toast{position:fixed;z-index:1100;left:50%;bottom:calc(env(safe-area-inset-bottom) + 90px);transform:translateX(-50%);max-width:min(92vw,480px);background:#111418;color:#fff;padding:12px 16px;border-radius:14px;font-size:15px;opacity:0;transition:opacity .25s;pointer-events:none;text-align:center}
 #toast.on{opacity:1}
+/* 안내 중엔 알림 글이 아래 숫자를 가리지 않게 지도 쪽(패널 위)에 띄운다 */
+body.nav #toast{bottom:calc(var(--gh) + 76px)}
 #setup{position:fixed;inset:0;z-index:1200;background:var(--bg);display:grid;place-items:center;padding:24px}
 #setup div{max-width:440px}
 #setup h1{font-size:28px;margin:0 0 8px}
@@ -152,6 +156,7 @@ body.nav #demoPad{z-index:620;top:auto;bottom:calc(var(--gh) + 14px);left:12px;t
   #guide{left:auto;width:420px;height:auto;top:0;border-radius:0}
   body.nav #locate{bottom:24px;right:436px}
   body.nav #demoPad{bottom:24px}
+  body.nav #toast{bottom:90px;left:calc(50% - 210px)}
 }
 @media (prefers-reduced-motion:reduce){#arrow .c{animation:none;opacity:1}#arrow,.me .cone{transition:none}#alarm .frame{animation:none}}
 </style>
@@ -205,7 +210,7 @@ body.nav #demoPad{z-index:620;top:auto;bottom:calc(var(--gh) + 14px);left:12px;t
   </div></div>
   <div class="meta"><div><span>남은 거리</span><b id="gRemain">–</b></div><div><span>도착까지</span><b id="gEta">–</b></div></div>
   <p id="gNext"></p>
-  <div class="row"><button id="mute" type="button">소리 켬</button><button id="stop" type="button">안내 종료</button></div>
+  <div class="row"><button id="mute" type="button">소리 켬</button><button id="boardBtn" class="primary" type="button" hidden>승차</button><button id="stop" type="button">안내 종료</button></div>
 </section>
 
 <div id="alarm" hidden>
@@ -219,6 +224,6 @@ body.nav #demoPad{z-index:620;top:auto;bottom:calc(var(--gh) + 14px);left:12px;t
 <div id="setup" hidden><div><h1>설정이 필요해요</h1><p id="setupMsg"></p></div></div>
 
 <script src="config.js?v=2"></script>
-<script src="app.js?v=9"></script>
+<script src="app.js?v=10"></script>
 </body>
 </html>
