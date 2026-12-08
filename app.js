@@ -396,7 +396,14 @@ function pointAt(al) {
   return pts[pts.length - 1];
 }
 const lineName = s => s.type === 'BUS' ? `${s.lines.slice(0, 2).join('·')}번 버스`.replace(/^번 /, '') : (s.lines[0] || '지하철');
-const segTime = (s, part) => (s.time != null ? s.time : (s.a1 - s.a0) / CFG.WALK_MPS) * part;
+// 배지: 노선 번호는 한 줄에 하나씩 크게, '번 버스'는 아래에 작게 (긴 번호가 상자 밖으로 넘치지 않게)
+function setBadge(s) {
+  const b = $('#badge'), nums = s.type === 'BUS' && s.lines.length ? s.lines.slice(0, 2) : [s.lines[0] || '지하철'];
+  b.className = (s.type === 'SUBWAY' ? 's' : '') + (nums.some(n => n.length > 5) ? ' long' : '');
+  b.replaceChildren(...nums.map(n => Object.assign(document.createElement('b'), { textContent: n })));
+  if (s.type === 'BUS') b.append(Object.assign(document.createElement('small'), { textContent: '번 버스' }));
+}
+const segTime =(s, part) => (s.time != null ? s.time : (s.a1 - s.a0) / CFG.WALK_MPS) * part;
 
 function onNavPos() {
   if (!S.route || S.arrived) return;
@@ -473,8 +480,9 @@ function render() {
   if (seg.type !== 'WALK' || S.atStop) {
     const ride = seg.type !== 'WALK' ? seg : S.nextSeg, waiting = S.atStop || S.along - seg.a0 < 30;
     g.dataset.s = waiting ? 'board' : 'ride';
-    $('#badge').textContent = lineName(ride); $('#badge').className = ride.type === 'SUBWAY' ? 's' : '';
-    $('#gHead').textContent = waiting ? `${lineName(ride)} 타세요` : `${lineName(ride)} 타고 가는 중`;
+    setBadge(ride);
+    const short = ride.type === 'BUS' && ride.lines.length ? `${ride.lines.slice(0, 2).join('·')}번` : lineName(ride);
+    $('#gHead').textContent = waiting ? `${lineName(ride)} 타세요` : `${short} 타고 가는 중`;
     // 정류장 좌표가 없어 남은 정거장 수는 남은 거리 비율로 어림한다
     const left = ride.a1 - Math.max(S.along, ride.a0), n = ride.stops.length - 1;
     const nLeft = n > 0 ? Math.max(1, Math.ceil(n * left / Math.max(1, ride.a1 - ride.a0))) : 0;
@@ -489,7 +497,8 @@ function render() {
   }
   setArrow(diff);
   const a = Math.abs(diff), side = diff > 0 ? '오른쪽' : '왼쪽';
-  const toStop = S.nextSeg ? `${S.nextSeg.stops[0] || '정류장'} 쪽으로 걸어가세요` : '화살표 쪽으로 쭉 걸어가세요';
+  const stop = S.nextSeg && (S.nextSeg.stops[0] || '정류장');
+  const toStop = stop ? `${stop}${/(정류장|역|\))$/.test(stop) ? '' : ' 정류장'} 쪽으로 걸어가세요` : '화살표 쪽으로 쭉 걸어가세요';
   if (a <= CFG.OK) { g.dataset.s = 'ok'; $('#gHead').textContent = '이 방향이 맞아요'; $('#gSub').textContent = S.offD > 20 ? '화살표를 따라 길로 돌아가세요' : toStop; }
   else if (a <= CFG.WARN) { g.dataset.s = 'warn'; $('#gHead').textContent = `${side}으로 조금 도세요`; $('#gSub').textContent = `${Math.round(a)}° 정도 틀어져 있어요`; }
   else { g.dataset.s = 'bad'; $('#gHead').textContent = a > 140 ? '반대 방향이에요!' : `${side}으로 도세요!`; $('#gSub').textContent = `몸을 ${side}으로 ${Math.round(a)}° 돌리세요`; }
@@ -525,7 +534,9 @@ $('#go').onclick = async () => {
   if (!S.route) return;
   S.nav = true; S.arrived = false; S.along = 0; S.off = 0; S.follow = true; S.alerted = new Set();
   document.body.classList.add('nav'); $('#guide').hidden = false; $('#guide').dataset.s = 'wait';
-  map.relayout(); setView(S.pos, 2);
+  // 지도 영역이 줄어든 뒤에 내 위치를 가운데로 맞춘다(바로 맞추면 줄기 전 크기 기준이라 화면 밖으로 밀린다)
+  const center = () => { if (!S.nav) return; map.relayout(); setView(S.pos, 2); };
+  center(); requestAnimationFrame(() => requestAnimationFrame(center)); setTimeout(center, 400);
   buzz(40); onNavPos();
 };
 function stopNav() {

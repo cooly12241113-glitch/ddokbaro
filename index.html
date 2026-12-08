@@ -102,6 +102,10 @@ body.sheet #hint,body.nav #hint,body.demo #demoBtn{display:none}
 #guide:not([data-s=ok]) #arrow .c{animation:none;opacity:1}
 #badge{display:none;max-width:80%;padding:10px 18px;border-radius:18px;color:#fff;font-size:clamp(22px,7vw,34px);font-weight:800;text-align:center;line-height:1.15;background:var(--bus)}
 #badge.s{background:var(--sub)}
+#badge b{display:block;white-space:nowrap}
+#badge small{display:block;font-size:.5em;font-weight:700;opacity:.9;margin-top:3px}
+#badge.long{font-size:clamp(17px,5vw,24px)}
+#badge.long b{white-space:normal;word-break:keep-all}
 #guide[data-s=ride] #arrow,#guide[data-s=board] #arrow{display:none}
 #guide[data-s=ride] #badge,#guide[data-s=board] #badge{display:block}
 @keyframes flow{0%,100%{opacity:.3}40%{opacity:1}}
@@ -208,6 +212,6 @@ body.nav #demoPad{z-index:620;top:auto;bottom:calc(var(--gh) + 14px);left:12px;t
 <div id="setup" hidden><div><h1>설정이 필요해요</h1><p id="setupMsg"></p></div></div>
 
 <script src="config.js?v=2"></script>
-<script src="app.js?v=6"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>
